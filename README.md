@@ -9,7 +9,15 @@ cp .env.example .env   # then replace every value
 docker compose up --build
 ```
 
-The API is served over HTTPS by Caddy. Set `DOMAIN` in `.env` to a domain that points at your server; with `localhost` the certificate is self-signed. Register and login allow 5 requests per minute per IP. Migrations run on startup.
+The API is served over HTTPS by Caddy. Set `DOMAIN` in `.env` to a domain that points at your server; with `localhost` the certificate is self-signed. Register and login allow 5 requests per minute per IP. Migrations run once, in the `migrate` service, before the API and workers start.
+
+Compose runs two API replicas and two workers. The API is reachable only through Caddy (port 8000 is no longer published). This is redundancy on one server: the server, Postgres, Redis and Caddy are still single points of failure.
+
+The `backup` service dumps the database daily to the `backups` volume and keeps about a week. That volume is on the same server, so copy the dumps elsewhere:
+
+```bash
+docker compose cp backup:/backups ./db-backups
+```
 
 ## Local development
 

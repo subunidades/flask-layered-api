@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 FROM python:3.12-slim AS builder
 WORKDIR /build
 COPY requirements.txt .
@@ -7,8 +8,8 @@ FROM python:3.12-slim
 WORKDIR /app
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 RUN useradd --create-home appuser
-COPY --from=builder /build/wheels /wheels
-RUN pip install --no-cache-dir --no-index /wheels/* && rm -rf /wheels
+RUN --mount=type=bind,from=builder,source=/build/wheels,target=/wheels \
+    pip install --no-cache-dir --no-index /wheels/*
 COPY --chown=appuser:appuser . .
 USER appuser
 EXPOSE 8000

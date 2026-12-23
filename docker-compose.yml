@@ -1,42 +1,106 @@
 x-app: &app
-  build: .
+  image: flask-layered-api
   restart: unless-stopped
   env_file: [.env]
-  environment:
+  # These override anything in .env, so local-development URLs cannot leak into containers.
+  environment: &app-env
     TRUSTED_PROXIES: "1"
     SQLALCHEMY_DATABASE_URI: postgresql+psycopg://postgres:${POSTGRES_PASSWORD:?set in .env}@db:5432/app_db
-  depends_on:
+    CELERY_BROKER_URL: redis://redis:6379/0
+    CELERY_RESULT_BACKEND: redis://redis:6379/1
+    RATELIMIT_STORAGE_URI: redis://redis:6379/2
+  depends_on: &app-deps
     db: {condition: service_healthy}
     redis: {condition: service_healthy}
+    migrate: {condition: service_completed_successfully}
 
 services:
+  # Runs once, so the API replicas never race each other on migrations.
+  migrate:
+    <<: *app
+    build: .  # built once; api and worker reuse the image
+    restart: "no"
+    command: flask db upgrade
+    depends_on:
+      db: {condition: service_healthy}
+
   api:
     <<: *app
-    ports: ["127.0.0.1:8000:8000"]
-    command: sh -c "flask db upgrade && exec gunicorn --bind 0.0.0.0:8000 --workers 4 --threads 2 --access-logfile - wsgi:app"
+    pull_policy: never
+    deploy: {replicas: 2}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready')"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health/ready', timeout=3)"]
       interval: 10s
+      timeout: 5s
       retries: 5
+      start_period: 10s
+
+  worker:
+    <<: *app
+    pull_policy: never
+    deploy: {replicas: 2}
+    command: celery -A app.tasks.celery_app.celery worker --loglevel=info --concurrency=2
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.tasks.celery_app.celery inspect ping -d celery@$$HOSTNAME"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 20s
+
   proxy:
     image: caddy:2-alpine
     restart: unless-stopped
-    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to api:8000
+    environment:
+      DOMAIN: ${DOMAIN:-localhost}
     ports: ["80:80", "443:443"]
-    volumes: [caddy_data:/data]
-    depends_on: [api]
-  worker:
-    <<: *app
-    command: celery -A app.tasks.celery_app.celery worker --loglevel=info --concurrency=2
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api: {condition: service_healthy}
+
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment: {POSTGRES_USER: postgres, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?set in .env}", POSTGRES_DB: app_db}
     volumes: [postgres_data:/var/lib/postgresql/data]
     healthcheck: {test: ["CMD-SHELL", "pg_isready -U postgres -d app_db"], interval: 5s, retries: 5}
+
+  # Daily dump, keeping about a week. Copy these off the server as well.
+  backup:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment: {PGHOST: db, PGUSER: postgres, PGPASSWORD: "${POSTGRES_PASSWORD:?set in .env}", PGDATABASE: app_db}
+    volumes: [backups:/backups]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    command:
+      - sh
+      - -c
+      - |
+        while true; do
+          file=/backups/app_db-$$(date +%Y%m%d-%H%M%S).dump
+          if pg_dump -Fc -f "$$file.tmp"; then
+            mv "$$file.tmp" "$$file"
+            find /backups -name '*.dump' -mtime +7 -delete
+            sleep 86400
+          else
+            rm -f "$$file.tmp"
+            sleep 300
+          fi
+        done
+
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes: [redis_data:/data]
     healthcheck: {test: ["CMD", "redis-cli", "ping"], interval: 5s, retries: 5}
 
 volumes:
   postgres_data:
+  redis_data:
+  backups:
   caddy_data:
+  caddy_config:
