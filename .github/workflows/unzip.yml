@@ -2,7 +2,7 @@ name: Unzip changes
 on:
   push:
     branches: [main]
-    paths: [flask-api-changed-files.zip]
+    paths: [flask-api-changed-files.zip, .github/workflows/unzip.yml]
 
 permissions:
   contents: write
