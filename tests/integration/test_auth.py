@@ -7,7 +7,8 @@ def test_register_login_and_update(client):
     res = client.post("/api/v1/auth/login", json=CREDS)
     assert res.status_code == 200
     headers = {"Authorization": f"Bearer {res.get_json()['access_token']}"}
-    res = client.patch("/api/v1/users/1/email", json={"email": "new@example.com"}, headers=headers)
+    body = {"email": "new@example.com", "current_password": CREDS["password"]}
+    res = client.patch("/api/v1/users/1/email", json=body, headers=headers)
     assert res.status_code == 200
 
 

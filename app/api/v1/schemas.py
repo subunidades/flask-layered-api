@@ -7,6 +7,7 @@ Email = Annotated[EmailStr, AfterValidator(str.lower)]
 
 class UpdateEmailSchema(BaseModel):
     email: Email
+    current_password: SecretStr = Field(max_length=128)
 
 
 class RegisterSchema(BaseModel):

@@ -32,7 +32,10 @@ def login() -> tuple[Response, int]:
 
 @users_bp.patch("/<int:user_id>/email")
 @require_roles("admin", "member")
+@limiter.limit("5 per minute", key_func=lambda: get_jwt_identity())  # limits password guessing
 def update_email(user_id: int) -> tuple[Response, int]:
     payload = UpdateEmailSchema.model_validate(request.get_json())
-    user = user_service.update_user_email(int(get_jwt_identity()), user_id, payload.email)
+    user = user_service.update_user_email(
+        int(get_jwt_identity()), user_id, payload.email, payload.current_password.get_secret_value()
+    )
     return jsonify(UserResponseSchema.model_validate(user).model_dump()), 200

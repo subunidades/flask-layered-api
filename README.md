@@ -5,7 +5,7 @@ Layered Flask API (routes → services → repositories) with JWT roles, Postgre
 ## Quick start (Docker)
 
 ```bash
-cp .env.example .env   # then replace every value
+cp .env.example .env   # then replace every value; production rejects the example secrets
 docker compose up --build
 ```
 
@@ -64,9 +64,14 @@ Tests use in-memory SQLite and ignore `.env`.
 `PATCH /api/v1/users/<id>/email`
 
 - Header: `Authorization: Bearer <JWT>`, with the user ID as identity and a `role` claim of `member` or `admin`
-- Body: `{"email": "new@example.com"}`
+- Body: `{"email": "new@example.com", "current_password": "..."}`
+- A wrong password returns 403. Limited to 5 requests per minute per user
 - Users can only change their own email, admins included
-- Errors are `application/problem+json`: 401, 403, 404, 409, 422
+- Errors are `application/problem+json`: 401, 403, 404, 409, 422, 429. Validation errors list only the field and error type
+
+## Known limitation
+
+Register, and email change after the password check, return 409 for an address already in use, so someone can learn that an account exists. Rate limits slow this down. Hiding it needs email confirmation, which is not built.
 
 ## Migrations
 

@@ -1,5 +1,6 @@
 from datetime import timedelta
 
+from pydantic import field_validator
 from pydantic_settings import BaseSettings, PydanticBaseSettingsSource, SettingsConfigDict
 
 
@@ -49,4 +50,12 @@ class TestingConfig(BaseConfig):
 
 
 class ProductionConfig(BaseConfig):
-    pass
+    # Keeps secret values out of startup error messages.
+    model_config = SettingsConfigDict(hide_input_in_errors=True)
+
+    @field_validator("SECRET_KEY", "JWT_SECRET_KEY")
+    @classmethod
+    def reject_weak_secret(cls, value: str) -> str:
+        if len(value.encode()) < 32 or value.startswith("change-me"):
+            raise ValueError("must be at least 32 bytes and not the example value")
+        return value

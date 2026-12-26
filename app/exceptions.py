@@ -31,6 +31,11 @@ class UnauthorizedError(AppException):
         super().__init__(message, 401, "unauthorized")
 
 
+class ServiceUnavailableError(AppException):
+    def __init__(self, message: str = "Service is temporarily unavailable."):
+        super().__init__(message, 503, "service_unavailable")
+
+
 def problem(status: int, code: str, title: str, detail: str, **extra: object) -> tuple[Response, int]:
     response = jsonify(type=f"https://api.example.com/errors/{code}", title=title, status=status,
                        detail=detail, instance=request.path, **extra)
@@ -45,7 +50,8 @@ def register_error_handlers(app: Flask) -> None:
 
     @app.errorhandler(ValidationError)
     def handle_validation(err: ValidationError):
-        errors = err.errors(include_url=False, include_context=False, include_input=False)
+        # Messages can quote parts of the input, so only the field and error type are returned.
+        errors = [{"loc": e["loc"], "type": e["type"]} for e in err.errors()]
         return problem(422, "validation_error", "Validation Error", "Request payload failed validation.", errors=errors)
 
     @app.errorhandler(HTTPException)

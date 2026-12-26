@@ -1,4 +1,11 @@
+import logging
+
+from sqlalchemy.exc import SQLAlchemyError
+
+from app.exceptions import ServiceUnavailableError
 from app.repositories.health_repository import HealthRepository
+
+logger = logging.getLogger(__name__)
 
 
 class HealthService:
@@ -6,4 +13,8 @@ class HealthService:
         self.repo = repo or HealthRepository()
 
     def check_ready(self) -> None:
-        self.repo.ping()
+        try:
+            self.repo.ping()
+        except SQLAlchemyError as exc:
+            logger.exception("Database readiness check failed")
+            raise ServiceUnavailableError("Database is unreachable.") from exc
